@@ -11,3 +11,5 @@ place is taken by `rasuvaeff/ab-testing-web`, installed with this package, and
 `AbTestingMiddleware`. The draw is another one and the events have another shape: end
 the running experiments first, and start new ones after the upgrade. Results of 2.x
 stay in their old tables and are not read by the new report.
+
+An application that needs none of this stays on `^2`.
