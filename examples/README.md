@@ -1,19 +1,11 @@
 # Examples
 
-| Script | Shows | Needs server? |
-|---|---|---|
-| `basic-usage.php` | Config targeting, deterministic assignment, decision reasons, and the exposure → receipt → conversion flow | No |
-| `log-shipping.php` | The log-shipping delivery path: canonical schema v2 rows on stdout, with the context allow-list applied | No |
-| `vector.toml` | Collector side of the same path — Vector reading those records into ClickHouse | Yes (Vector + ClickHouse) |
+Every script runs on its own: no server, no database, no configuration.
 
-## Running
+| Script | Shows | Needs a server? |
+|---|---|---|
+| `basic-usage.php` | The params and the container of an application: targeting by device, a page through the middleware, an order that comes back by its receipt | No |
 
 ```bash
 docker run --rm -v "$PWD":/app -w /app composer:2 php examples/basic-usage.php
-docker run --rm -v "$PWD":/app -w /app composer:2 php examples/log-shipping.php
 ```
-
-`vector.toml` is configuration, not a script. Point `include` at the file your
-application logs to and run `vector --config examples/vector.toml`. The tables it
-writes to are created by `rasuvaeff/yii3-ab-testing-clickhouse`, which owns the
-analytics schema.
