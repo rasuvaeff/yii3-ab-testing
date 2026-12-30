@@ -2,7 +2,7 @@
 name: rasuvaeff-yii3-ab-testing
 description: >-
   Set up A/B tests in a Yii3 application with rasuvaeff/yii3-ab-testing — the params
-  rasuvaeff/yii3-ab-testing (experiments, dimensions, signingKeys, cookies), DI
+  rasuvaeff/yii3-ab-testing (experiments, dimensions, signingKey, cookies), DI
   bindings of ExperimentProvider, EventTracker, AssignmentStore and ContextProvider,
   AbTestingMiddleware on a route. Use when adding an experiment to a Yii3 project,
   choosing between config and database definitions, wiring events to a log, an outbox
@@ -19,8 +19,8 @@ listed in `vendor/rasuvaeff/yii3-ab-testing/llms.txt`.
 
 ## Set up
 
-1. Params `rasuvaeff/yii3-ab-testing`: `experiments` and `signingKeys` (from the
-   environment, 32 bytes or more).
+1. Params `rasuvaeff/yii3-ab-testing`: `experiments` and `signingKey` (one string
+   from the environment, 32 bytes or more).
 2. DI of the application: `ExperimentProvider::class => ConfigExperimentProvider::class`
    and an `EventTracker`. Skip a binding that an installed package makes.
 3. `->middleware(AbTestingMiddleware::class)` on the routes with experiments, after
@@ -41,7 +41,10 @@ listed in `vendor/rasuvaeff/yii3-ab-testing/llms.txt`.
 |---|---|
 | "ExperimentProvider is not bound" | Neither the binding nor `yii3-ab-testing-db` |
 | `Duplicate key` of `yiisoft/config` | Two packages bind one key: keep one |
-| Params "… must …" exception | A misspelt or mistyped param; there are no silent defaults |
+| Params "… must …" or "Unknown param" exception | A misspelt or mistyped param: a wrong value never becomes a default. `null` means "not set" and gives the default |
+| "Unknown param … signingKeys" | The key is `signingKey`, a string; keys that are only accepted go to `previousSigningKeys` |
+| "A signing key is required" | `signingKey` is not set where the middleware or `ReceiptCodec` is built; a bound store does not replace it |
+| "transferOnSignIn needs a store shared by all requests" | Bind `AssignmentStore` to a `TransferableAssignmentStore` such as `DbAssignmentStore`, or switch the param off: a cookie cannot keep the variants of a user |
 | A new variant on every page | Plain HTTP with `cookies.secure` on, or `Set-Cookie` dropped by a cache |
 | Events are never recorded | No `EventTracker`, or `expose()` is not called |
 | A switched-off experiment goes on in a worker | No `StateResetter::reset()` between jobs |
@@ -50,4 +53,6 @@ listed in `vendor/rasuvaeff/yii3-ab-testing/llms.txt`.
 
 - An experiment both in the params and in the database.
 - A signing key in the repository.
+- `previousSigningKeys` in two layers of the config: `yiisoft/config` appends lists,
+  and both sets are accepted.
 - An email or a phone in `dimensions`.

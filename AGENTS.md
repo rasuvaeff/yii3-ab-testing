@@ -55,8 +55,15 @@ make release-check
 
 - Logic belongs to the two packages below. A class here that decides something about
   an experiment, a visitor or an event is in the wrong place.
-- **An unknown param throws.** A silent default for `signingKey` or `cookies.secured`
-  would be found in production.
+- **An unknown param throws.** A silent default for a misspelt `signingKey` or `cookies.secure`
+  would be found in production. `null` is "not set" and gives the default.
+- **`signingKey` is a string, never a list.** `yiisoft/config` appends the lists of
+  two layers: with a list the key of `common`, the one in the repository, signed in
+  production. `previousSigningKeys` is a list and is only accepted.
+- **`transferOnSignIn` needs a bound `TransferableAssignmentStore`.** The cookie has
+  room for one subject; `ServiceFactory::middleware()` throws and names the param.
+- The middleware always needs `signingKey`: the cookie with the visitor id is signed.
+  The facade does not, so a console command works without a key.
 - The assignment cookie is on only when variants are kept and no `AssignmentStore` is
   bound. Two places for one variant would disagree.
 - `AbTesting` has a `reset` hook (yiisoft/di `StateResetter`): a console worker has no

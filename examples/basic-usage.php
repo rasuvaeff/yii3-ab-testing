@@ -40,7 +40,7 @@ $params['rasuvaeff/yii3-ab-testing'] = array_replace_recursive($params['rasuvaef
         ],
     ],
     'dimensions' => ['device'],
-    'signingKeys' => ['0123456789abcdef0123456789abcdef'], // from the environment in an application
+    'signingKey' => '0123456789abcdef0123456789abcdef', // from the environment in an application
 ]);
 
 // config/common/di/ab-testing.php of the application

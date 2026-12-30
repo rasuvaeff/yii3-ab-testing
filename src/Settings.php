@@ -14,7 +14,8 @@ use SensitiveParameter;
 /**
  * The params of this package. A misspelt key or a wrong type is an error that
  * names the param; a value is checked when something needs it, so a console
- * command works without a signing key.
+ * command works without a signing key. Null means "not set" and gives the
+ * default of the param.
  *
  * @internal
  */
@@ -23,7 +24,8 @@ final readonly class Settings
     private const string ROOT = 'rasuvaeff/yii3-ab-testing';
 
     private const array KEYS = [
-        'experiments', 'dimensions', 'signingKeys', 'receiptMaxAge', 'keepVariants', 'transferOnSignIn', 'cookies',
+        'experiments', 'dimensions', 'signingKey', 'previousSigningKeys', 'receiptMaxAge', 'keepVariants',
+        'transferOnSignIn', 'cookies',
     ];
 
     private const array COOKIE_KEYS = ['secure', 'sameSite', 'maxAge', 'domain', 'path', 'subject', 'variants'];
@@ -55,11 +57,22 @@ final readonly class Settings
         return self::named('dimensions', static fn(): DimensionAllowList => new DimensionAllowList(...$names));
     }
 
+    /**
+     * The key that signs is one string and not the head of a list on purpose:
+     * `yiisoft/config` appends the lists of two layers to each other, and with a
+     * list the key of the lower layer, the one in the repository, would go on
+     * signing in production. A string of a later layer replaces the earlier one.
+     */
     public function signer(): ValueSigner
     {
-        $keys = self::strings('signingKeys', $this->params['signingKeys'] ?? []);
+        $current = isset($this->params['signingKey']) ? [self::string('signingKey', $this->params['signingKey'])] : [];
+        $previous = self::strings('previousSigningKeys', $this->params['previousSigningKeys'] ?? []);
+        $signer = self::named('signingKey', static fn(): ValueSigner => new ValueSigner($current));
 
-        return self::named('signingKeys', static fn(): ValueSigner => new ValueSigner($keys));
+        return $previous === [] ? $signer : self::named(
+            'previousSigningKeys',
+            static fn(): ValueSigner => new ValueSigner(array_merge($current, $previous)),
+        );
     }
 
     public function receiptMaxAge(): int

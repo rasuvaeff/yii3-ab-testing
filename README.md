@@ -43,7 +43,7 @@ return [
                 'fallbackVariant' => 'control',
             ],
         ],
-        'signingKeys' => [$_ENV['AB_SIGNING_KEY']], // 32 bytes or more
+        'signingKey' => $_ENV['AB_SIGNING_KEY'], // 32 bytes or more
     ],
 ];
 ```
@@ -108,10 +108,11 @@ of experiments and one tracker.
 |---|---|---|
 | `experiments` | `[]` | Name => `variants`, `fallbackVariant`, `enabled`, `salt`, `targeting`. Read by `ConfigExperimentProvider` only |
 | `dimensions` | `[]` | Attributes of the context that are stored with the events |
-| `signingKeys` | `[]` | Keys of 32 bytes or more. The first one signs, all are accepted |
+| `signingKey` | `null` | The key that signs the cookies and the receipts, 32 bytes or more. One string: a later layer of the config replaces an earlier one |
+| `previousSigningKeys` | `[]` | Keys that are only accepted, while the key is being changed. Set them in one layer of the config |
 | `receiptMaxAge` | `2592000` | Seconds during which a receipt is accepted |
 | `keepVariants` | `true` | Whoever has a variant keeps it when the weights change |
-| `transferOnSignIn` | `false` | A visitor who signs in keeps the variants seen as a guest. Needs a `UserIdProvider` |
+| `transferOnSignIn` | `false` | A visitor who signs in keeps the variants seen as a guest. Needs a `UserIdProvider` and an `AssignmentStore` bound to a `TransferableAssignmentStore`, such as `DbAssignmentStore` |
 | `cookies.secure` | `true` | `false` only where there is no HTTPS |
 | `cookies.sameSite` | `Lax` | `Lax`, `Strict` or `None` |
 | `cookies.maxAge` | `31536000` | Seconds |
@@ -120,8 +121,24 @@ of experiments and one tracker.
 | `cookies.subject` | `ab_id` | Name of the cookie with the visitor id |
 | `cookies.variants` | `ab_variants` | Name of the cookie with the variants |
 
-A misspelt param is an error and not a silent default. `signingKeys` may stay empty
-while nothing has to be signed: variants are kept in a store and no receipt is used.
+A misspelt param is an error and not a silent default, and so is a value of a wrong
+type. `null` means "not set": the param has its default. `signingKey` may stay unset
+only where nothing is signed, in a console command or a queue worker that records
+events. `AbTestingMiddleware` and `ReceiptCodec` need it, with a bound
+`AssignmentStore` too: the cookie with the visitor id is signed.
+
+`transferOnSignIn` without a bound `TransferableAssignmentStore` is an error when the
+middleware is built: the cookie that keeps the variants otherwise has room for one
+subject and cannot keep them for a user. With that cookie as the only storage a
+signed-in user gets the draw of the user id at every sign-in.
+
+### Layers of the config
+
+`yiisoft/config` merges the params of its layers, `common`, `web`, an environment:
+a string of a later layer replaces the earlier one, and lists are appended to each
+other. So `signingKey` of `environments/prod` replaces the one of `common`, while
+`previousSigningKeys` set in both would be accepted together. Keep
+`previousSigningKeys`, and any other list such as `dimensions`, in one layer.
 
 ### Which packages to install
 
@@ -145,6 +162,9 @@ if ($receipt !== null) {
 }
 ```
 
+No `ConsentPolicy` is asked here, there is no request: whether an order of a visitor
+who has withdrawn consent is still counted is for the application to decide.
+
 ### Long-running workers
 
 The middleware reads the experiments again for every request. Elsewhere, in a queue
@@ -153,9 +173,13 @@ between the jobs.
 
 ## Security
 
-- Keep `signingKeys` out of the repository:
-  `php -r 'echo bin2hex(random_bytes(32));'`. To change a key put the new one first
-  and drop the old one after the lifetime of the cookies.
+- Keep `signingKey` out of the repository:
+  `php -r 'echo bin2hex(random_bytes(32));'`. To change the key set the new one and
+  move the old one to `previousSigningKeys`; drop it after the lifetime of the
+  cookies and the receipts.
+- A key for development that is committed belongs to the layer of that environment.
+  As `signingKey` of `common` it is replaced by the key of production; in
+  `previousSigningKeys` of `common` it would stay accepted in production.
 - Attributes listed in `dimensions` go into the events as they are. List no email,
   no phone, no address.
 

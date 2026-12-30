@@ -14,6 +14,7 @@ use Rasuvaeff\AbTesting\Event\EventIdGenerator;
 use Rasuvaeff\AbTesting\ExperimentProvider;
 use Rasuvaeff\AbTesting\Targeting\RuleParser;
 use Rasuvaeff\AbTesting\Tracking\EventTracker;
+use Rasuvaeff\AbTesting\TransferableAssignmentStore;
 use Rasuvaeff\AbTesting\Web\AbTestingMiddleware;
 use Rasuvaeff\AbTesting\Web\AssignmentCookie;
 use Rasuvaeff\AbTesting\Web\ConsentPolicy;
@@ -55,18 +56,33 @@ final readonly class ServiceFactory
     public function middleware(): AbTestingMiddleware
     {
         $abTesting = $this->get(AbTesting::class);
-        $needsCookie = $this->settings->keepVariants() && !$abTesting->store() instanceof AssignmentStore;
+        $store = $abTesting->store();
+        $transferOnSignIn = $this->settings->transferOnSignIn();
+
+        // the cookie that is used when no store is bound has room for one subject:
+        // it cannot keep the variants of a user
+        if ($transferOnSignIn && !$store instanceof TransferableAssignmentStore) {
+            throw new LogicException(sprintf(
+                'Param "rasuvaeff/yii3-ab-testing.transferOnSignIn" needs a store shared by all requests: bind %s to a %s, '
+                . 'such as DbAssignmentStore of rasuvaeff/yii3-ab-testing-db, and leave "keepVariants" on',
+                AssignmentStore::class,
+                TransferableAssignmentStore::class,
+            ));
+        }
+
+        $signer = $this->get(ValueSigner::class);
 
         return new AbTestingMiddleware(
             abTesting: $abTesting,
-            assignmentCookie: $needsCookie
-                ? new AssignmentCookie($this->get(ValueSigner::class), $this->settings->variantsCookieName())
+            signer: $signer,
+            assignmentCookie: $this->settings->keepVariants() && !$store instanceof AssignmentStore
+                ? new AssignmentCookie($signer, $this->settings->variantsCookieName())
                 : null,
             cookies: $this->settings->cookies(),
             context: $this->find(ContextProvider::class),
             userId: $this->find(UserIdProvider::class),
             consent: $this->find(ConsentPolicy::class),
-            transferOnSignIn: $this->settings->transferOnSignIn(),
+            transferOnSignIn: $transferOnSignIn,
             subjectCookieName: $this->settings->subjectCookieName(),
         );
     }

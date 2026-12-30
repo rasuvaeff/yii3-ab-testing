@@ -45,7 +45,7 @@ final class WiringBench
             'experiments' => [
                 'checkout' => ['variants' => ['control' => 50, 'green' => 50], 'fallbackVariant' => 'control'],
             ],
-            'signingKeys' => ['0123456789abcdef0123456789abcdef'],
+            'signingKey' => '0123456789abcdef0123456789abcdef',
         ]);
     }
 }

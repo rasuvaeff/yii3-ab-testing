@@ -16,9 +16,12 @@ composer require rasuvaeff/yii3-ab-testing
 - `EventTracker` is not bound: without one nothing is recorded. `yii3-ab-testing-outbox` binds it.
 - `AssignmentStore` is not bound: without one variants are kept in a signed cookie.
 - `AbTestingMiddleware` goes on the routes with experiments, after authentication.
-- `signingKeys` are 32 bytes or more, from the environment. Rotate with `[$new, $old]`.
+- `signingKey` is one string of 32 bytes or more, from the environment. The middleware and `ReceiptCodec` need it; a console command does not.
+- To change the key set the new `signingKey` and move the old one to `previousSigningKeys` (accepted only).
+- `yiisoft/config` appends lists of two layers and replaces strings: `signingKey` may differ by environment, `previousSigningKeys` belongs to one layer.
+- `transferOnSignIn` needs a `UserIdProvider` and an `AssignmentStore` bound to a `TransferableAssignmentStore` (`DbAssignmentStore`); with the cookie it throws when the middleware is built.
 - Over plain HTTP set `cookies.secure` to `false`, otherwise every page meets a new visitor.
-- A misspelt param throws.
+- A misspelt param or a value of a wrong type throws. `null` means "not set" and gives the default.
 - In a queue worker call `StateResetter::reset()` between jobs: it reads the experiments again.
 
 ## Params
@@ -35,10 +38,11 @@ composer require rasuvaeff/yii3-ab-testing
         ],
     ],
     'dimensions' => ['device'],         // attributes stored with the events
-    'signingKeys' => [$_ENV['AB_SIGNING_KEY']],
+    'signingKey' => $_ENV['AB_SIGNING_KEY'], // a string; a later config layer replaces it
+    'previousSigningKeys' => [],        // accepted only; in one config layer
     'receiptMaxAge' => 2_592_000,
     'keepVariants' => true,
-    'transferOnSignIn' => false,        // true needs a UserIdProvider
+    'transferOnSignIn' => false,        // true needs a UserIdProvider and a bound TransferableAssignmentStore
     'cookies' => [
         'secure' => true, 'sameSite' => 'Lax', 'maxAge' => 31_536_000, 'domain' => null, 'path' => '/',
         'subject' => 'ab_id', 'variants' => 'ab_variants',

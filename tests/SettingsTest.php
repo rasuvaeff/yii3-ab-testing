@@ -7,6 +7,7 @@ namespace Rasuvaeff\Yii3AbTesting\Tests;
 use Closure;
 use InvalidArgumentException;
 use Rasuvaeff\AbTesting\AssignmentContext;
+use Rasuvaeff\AbTesting\Web\ValueSigner;
 use Rasuvaeff\Yii3AbTesting\Settings;
 use Testo\Assert;
 use Testo\Codecov\Covers;
@@ -19,6 +20,10 @@ use Testo\Test;
 final class SettingsTest
 {
     private const string KEY = '0123456789abcdef0123456789abcdef';
+
+    private const string OLD_KEY = 'old-key-old-key-old-key-old-key-';
+
+    private const string OLDER_KEY = 'older-key-older-key-older-key-older';
 
     /**
      * The defaults of `config/params.php` and the ones used without that file are the same.
@@ -42,6 +47,21 @@ final class SettingsTest
     {
         yield 'no params' => [[]];
         yield 'params of the package' => [(require __DIR__ . '/../config/params.php')['rasuvaeff/yii3-ab-testing']];
+        // null is "not set", as an environment variable that is absent gives it
+        yield 'every param null' => [[
+            'experiments' => null,
+            'dimensions' => null,
+            'signingKey' => null,
+            'previousSigningKeys' => null,
+            'receiptMaxAge' => null,
+            'keepVariants' => null,
+            'transferOnSignIn' => null,
+            'cookies' => [
+                'secure' => null, 'sameSite' => null, 'maxAge' => null, 'domain' => null, 'path' => null,
+                'subject' => null, 'variants' => null,
+            ],
+        ]];
+        yield 'cookies null' => [['cookies' => null]];
     }
 
     public function takesTheParams(): void
@@ -49,7 +69,8 @@ final class SettingsTest
         $settings = new Settings([
             'experiments' => ['checkout' => ['anything']],
             'dimensions' => ['country'],
-            'signingKeys' => [str_repeat('n', 32), self::KEY],
+            'signingKey' => self::KEY,
+            'previousSigningKeys' => [self::OLD_KEY, self::OLDER_KEY],
             'receiptMaxAge' => 60,
             'keepVariants' => false,
             'transferOnSignIn' => true,
@@ -69,10 +90,6 @@ final class SettingsTest
             $settings->dimensions()->filter(new AssignmentContext(attributes: ['country' => 'DE', 'city' => 'Bonn'])),
             ['country' => 'DE'],
         );
-        Assert::same(
-            $settings->signer()->verify('test', (new Settings(['signingKeys' => [self::KEY]]))->signer()->sign('test', 'document')),
-            'document',
-        );
         Assert::same($settings->receiptMaxAge(), 60);
         Assert::false($settings->keepVariants());
         Assert::true($settings->transferOnSignIn());
@@ -82,6 +99,25 @@ final class SettingsTest
         );
         Assert::same($settings->subjectCookieName(), 'visitor');
         Assert::same($settings->variantsCookieName(), 'tests');
+    }
+
+    public function signsWithTheKeyAndAcceptsThePreviousOnes(): void
+    {
+        $signer = (new Settings(['signingKey' => self::KEY, 'previousSigningKeys' => [self::OLD_KEY, self::OLDER_KEY]]))->signer();
+
+        Assert::same((new ValueSigner([self::KEY]))->verify('test', $signer->sign('test', 'document')), 'document');
+
+        foreach ([self::KEY, self::OLD_KEY, self::OLDER_KEY] as $key) {
+            Assert::same($signer->verify('test', (new ValueSigner([$key]))->sign('test', 'document')), 'document');
+        }
+    }
+
+    public function withoutPreviousKeysAcceptsTheKeyAlone(): void
+    {
+        $signer = (new Settings(['signingKey' => self::KEY]))->signer();
+
+        Assert::same((new ValueSigner([self::KEY]))->verify('test', $signer->sign('test', 'document')), 'document');
+        Assert::null($signer->verify('test', (new ValueSigner([self::OLD_KEY]))->sign('test', 'document')));
     }
 
     /**
@@ -101,10 +137,10 @@ final class SettingsTest
         $nothing = static fn(Settings $settings): null => null;
 
         yield 'not an array' => ['on', $nothing, "Param \"{$root}\" must be an array, got string"];
-        yield 'misspelt key' => [
-            ['signingKey' => self::KEY],
+        yield 'a key that is not known, such as the list of keys this param once was' => [
+            ['signingKeys' => [self::KEY]],
             $nothing,
-            "Unknown param \"{$root}.signingKey\", expected one of: experiments, dimensions, signingKeys, receiptMaxAge, keepVariants, transferOnSignIn, cookies",
+            "Unknown param \"{$root}.signingKeys\", expected one of: experiments, dimensions, signingKey, previousSigningKeys, receiptMaxAge, keepVariants, transferOnSignIn, cookies",
         ];
         yield 'misspelt cookie key' => [
             ['cookies' => ['secured' => false]],
@@ -135,17 +171,42 @@ final class SettingsTest
         yield 'no key' => [
             [],
             static fn(Settings $settings): mixed => $settings->signer(),
-            "Invalid param \"{$root}.signingKeys\": A signing key is required",
+            "Invalid param \"{$root}.signingKey\": A signing key is required",
         ];
-        yield 'one key instead of a list' => [
-            ['signingKeys' => self::KEY],
+        yield 'key that is null' => [
+            ['signingKey' => null],
             static fn(Settings $settings): mixed => $settings->signer(),
-            "Param \"{$root}.signingKeys\" must be a list of strings, got string",
+            "Invalid param \"{$root}.signingKey\": A signing key is required",
+        ];
+        yield 'previous keys without a key' => [
+            ['previousSigningKeys' => [self::KEY]],
+            static fn(Settings $settings): mixed => $settings->signer(),
+            "Invalid param \"{$root}.signingKey\": A signing key is required",
+        ];
+        yield 'a list instead of one key' => [
+            ['signingKey' => [self::KEY]],
+            static fn(Settings $settings): mixed => $settings->signer(),
+            "Param \"{$root}.signingKey\" must be a string, got array",
         ];
         yield 'short key' => [
-            ['signingKeys' => ['secret']],
+            ['signingKey' => 'secret'],
             static fn(Settings $settings): mixed => $settings->signer(),
-            "Invalid param \"{$root}.signingKeys\": A signing key must be at least 32 bytes, got 6",
+            "Invalid param \"{$root}.signingKey\": A signing key must be at least 32 bytes, got 6",
+        ];
+        yield 'short key next to good previous ones' => [
+            ['signingKey' => 'secret', 'previousSigningKeys' => [self::KEY]],
+            static fn(Settings $settings): mixed => $settings->signer(),
+            "Invalid param \"{$root}.signingKey\": A signing key must be at least 32 bytes, got 6",
+        ];
+        yield 'one previous key instead of a list' => [
+            ['signingKey' => self::KEY, 'previousSigningKeys' => self::OLD_KEY],
+            static fn(Settings $settings): mixed => $settings->signer(),
+            "Param \"{$root}.previousSigningKeys\" must be a list of strings, got string",
+        ];
+        yield 'short previous key' => [
+            ['signingKey' => self::KEY, 'previousSigningKeys' => [self::OLD_KEY, 'secret']],
+            static fn(Settings $settings): mixed => $settings->signer(),
+            "Invalid param \"{$root}.previousSigningKeys\": A signing key must be at least 32 bytes, got 6",
         ];
         yield 'receiptMaxAge' => [
             ['receiptMaxAge' => '60'],

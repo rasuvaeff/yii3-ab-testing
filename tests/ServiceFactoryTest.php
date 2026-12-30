@@ -16,17 +16,22 @@ use Rasuvaeff\AbTesting\Event\AssignmentReceipt;
 use Rasuvaeff\AbTesting\Event\EventIdGenerator;
 use Rasuvaeff\AbTesting\ExperimentProvider;
 use Rasuvaeff\AbTesting\InMemoryAssignmentStore;
+use Rasuvaeff\AbTesting\StoredAssignment;
 use Rasuvaeff\AbTesting\Targeting\RuleParser;
 use Rasuvaeff\AbTesting\Tracking\EventTracker;
+use Rasuvaeff\AbTesting\TransferableAssignmentStore;
 use Rasuvaeff\AbTesting\Web\ReceiptCodec;
+use Rasuvaeff\AbTesting\Web\UserIdProvider;
 use Rasuvaeff\AbTesting\Web\ValueSigner;
 use Rasuvaeff\Yii3AbTesting\ServiceFactory;
 use Rasuvaeff\Yii3AbTesting\Settings;
 use Rasuvaeff\Yii3AbTesting\Tests\Support\EveryRule;
 use Rasuvaeff\Yii3AbTesting\Tests\Support\RecordingTracker;
+use Rasuvaeff\Yii3AbTesting\Tests\Support\SignedInUser;
 use RuntimeException;
 use Testo\Assert;
 use Testo\Codecov\Covers;
+use Testo\Data\DataProvider;
 use Testo\Expect;
 use Testo\Test;
 use Yiisoft\Test\Support\Clock\StaticClock;
@@ -167,7 +172,52 @@ final class ServiceFactoryTest
         $key = str_repeat('k', 32);
         $signed = (new ValueSigner([$key]))->sign('test', 'document');
 
-        Assert::same($this->factory([], ['signingKeys' => [$key]])->valueSigner()->verify('test', $signed), 'document');
+        Assert::same($this->factory([], ['signingKey' => $key])->valueSigner()->verify('test', $signed), 'document');
+    }
+
+    /**
+     * Without a bound store the variants are in a cookie, and a cookie has room for
+     * one subject: what it handed to a user would be gone with the next page seen as
+     * a guest.
+     */
+    #[DataProvider('noSharedStoreProvider')]
+    public function transferOnSignInNamesTheParamWithoutASharedStore(?AssignmentStore $store, array $params): void
+    {
+        Expect::exception(LogicException::class)->withMessage(
+            'Param "rasuvaeff/yii3-ab-testing.transferOnSignIn" needs a store shared by all requests: '
+            . 'bind ' . AssignmentStore::class . ' to a ' . TransferableAssignmentStore::class . ', '
+            . 'such as DbAssignmentStore of rasuvaeff/yii3-ab-testing-db, and leave "keepVariants" on',
+        );
+
+        $services = [
+            ExperimentProvider::class => new ConfigExperimentProvider(self::EXPERIMENTS),
+            UserIdProvider::class => new SignedInUser(),
+            ...($store instanceof AssignmentStore ? [AssignmentStore::class => $store] : []),
+        ];
+        $settings = ['transferOnSignIn' => true, 'signingKey' => str_repeat('k', 32)] + $params;
+        $services[AbTesting::class] = $this->factory($services, $settings)->abTesting();
+        $services[ValueSigner::class] = $this->factory($services, $settings)->valueSigner();
+
+        $this->factory($services, $settings)->middleware();
+    }
+
+    public static function noSharedStoreProvider(): iterable
+    {
+        yield 'no store' => [null, []];
+        yield 'a store that is not used' => [new InMemoryAssignmentStore(), ['keepVariants' => false]];
+        yield 'a store that cannot transfer' => [
+            new class implements AssignmentStore {
+                #[\Override]
+                public function get(string $experiment, string $subjectId): ?StoredAssignment
+                {
+                    return null;
+                }
+
+                #[\Override]
+                public function put(string $experiment, string $subjectId, StoredAssignment $assignment): void {}
+            },
+            [],
+        ];
     }
 
     /**
