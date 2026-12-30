@@ -97,6 +97,21 @@ final class ConfigWiringTest
         Assert::same($tracker->conversions[0]->variant, $tracker->exposures[0]->variant);
     }
 
+    /**
+     * The other line of the README recipe: events into the log.
+     */
+    public function eventsGoToTheLoggerOfTheApplication(): void
+    {
+        $logger = new \Yiisoft\Test\Support\Log\SimpleLogger();
+        $abTesting = $this->container(self::WITHOUT_TARGETING, [
+            EventTracker::class => \Rasuvaeff\AbTesting\Tracking\LoggerTracker::class,
+            \Psr\Log\LoggerInterface::class => $logger,
+        ])->get(AbTesting::class);
+        $abTesting->expose($abTesting->assign('checkout', 'user-1'));
+
+        Assert::same(array_column($logger->getMessages(), 'message'), ['ab.exposure.v1']);
+    }
+
     public function aBoundStoreReplacesTheCookieWithTheVariants(): void
     {
         $store = new InMemoryAssignmentStore();

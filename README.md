@@ -99,6 +99,8 @@ The rest is in the READMEs of the two packages: rules of targeting and events in
 | `RuleParser` | You, only for targeting rules of your own |
 | `ClockInterface`, `EventIdGenerator` | You, only to replace the defaults |
 
+In a container in strict mode bind `LoggerTracker` itself as well.
+
 Two packages that bind one key are an error of `yiisoft/config`: install one source
 of experiments and one tracker.
 
@@ -130,7 +132,9 @@ events. `AbTestingMiddleware` and `ReceiptCodec` need it, with a bound
 `transferOnSignIn` without a bound `TransferableAssignmentStore` is an error when the
 middleware is built: the cookie that keeps the variants otherwise has room for one
 subject and cannot keep them for a user. With that cookie as the only storage a
-signed-in user gets the draw of the user id at every sign-in.
+signed-in user gets the draw of the user id at every sign-in, and a change of weights
+moves whoever signs out and in again. `ab_variants` left from the time before a store was
+bound is no longer read or removed; it expires on its own.
 
 ### Layers of the config
 
@@ -138,7 +142,9 @@ signed-in user gets the draw of the user id at every sign-in.
 a string of a later layer replaces the earlier one, and lists are appended to each
 other. So `signingKey` of `environments/prod` replaces the one of `common`, while
 `previousSigningKeys` set in both would be accepted together. Keep
-`previousSigningKeys`, and any other list such as `dimensions`, in one layer.
+`previousSigningKeys`, and any other list such as `dimensions`, in one layer. The same
+goes for lists inside `experiments`: `values` or `rules` of targeting set in two layers
+are added up, and the experiment is open to both. Define an experiment in one layer.
 
 ### Which packages to install
 
