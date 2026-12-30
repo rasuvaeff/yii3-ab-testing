@@ -1,119 +1,58 @@
 ---
 name: rasuvaeff-yii3-ab-testing
 description: >-
-  Deterministic A/B testing for Yii3 with rasuvaeff/yii3-ab-testing —
-  AbTesting facade, Experiment, Assignment, WeightedHashAssignmentStrategy,
-  ConfigExperimentProvider, targeting rules, exposure/conversion events and
-  tracker sinks. Use when writing, reviewing or debugging experiment
-  assignment, variant bucketing, targeting, or exposure/conversion tracking
-  in a project that has this package installed.
+  Set up A/B tests in a Yii3 application with rasuvaeff/yii3-ab-testing — the params
+  rasuvaeff/yii3-ab-testing (experiments, dimensions, signingKey, cookies), DI
+  bindings of ExperimentProvider, EventTracker, AssignmentStore and ContextProvider,
+  AbTestingMiddleware on a route. Use when adding an experiment to a Yii3 project,
+  choosing between config and database definitions, wiring events to a log, an outbox
+  or ClickHouse, or debugging "ExperimentProvider is not bound", "Duplicate key" and
+  a new variant on every page in a project that has this package installed.
 ---
 
 # rasuvaeff/yii3-ab-testing
 
-Stateless, deterministic A/B testing: a subject id is hashed into a weighted
-variant bucket; exposures and conversions are tracked explicitly as versioned
-analytics events. Namespace `Rasuvaeff\Yii3AbTesting\`.
+DI definitions and params only. The API is in two packages with skills of their own:
+`rasuvaeff-ab-testing` (experiments, targeting, events) and
+`rasuvaeff-ab-testing-web` (middleware, consent, sign-in, receipts). The params are
+listed in `vendor/rasuvaeff/yii3-ab-testing/llms.txt`.
 
-## Safety rules — verify these on every change
+## Set up
 
-1. **Bucketing is deterministic.** Variant = hash of `salt . ':' . subjectId`
-   (sha256, first 8 hex, 32-bit bucket). Same subject always gets the same
-   variant. Changing the salt re-randomizes the whole experiment; changing
-   weights or adding/removing variants shifts bucket boundaries. Never "tweak"
-   a salt on a running experiment. This is bucketing algorithm v1; patch and
-   minor releases must not change its hash, sorting or boundary rules.
+1. Params `rasuvaeff/yii3-ab-testing`: `experiments` and `signingKey` (one string
+   from the environment, 32 bytes or more).
+2. DI of the application: `ExperimentProvider::class => ConfigExperimentProvider::class`
+   and an `EventTracker`. Skip a binding that an installed package makes.
+3. `->middleware(AbTestingMiddleware::class)` on the routes with experiments, after
+   authentication.
+4. In the action: `Experiments::of($request)`, `assign()`, render, `expose()`.
 
-2. **`assign()` / `is()` are pure — no auto-tracking.** Exposures and
-   conversions are recorded only via explicit `trackExposure()` /
-   `trackConversion()`. Auto-tracking would invent impressions on prefetch,
-   on hidden branches and on repeated calls.
+## Who binds what
 
-3. **Core DI binds only `AbTesting` + `AssignmentStrategy`.** Never bind
-   `ExperimentProvider`, `ExposureTracker` or `ConversionTracker` in the
-   package's `config/di.php` — exactly one source (the app or a backend such
-   as `yii3-ab-testing-db`) owns each key, or `yiisoft/config` throws
-   `Duplicate key`.
+| Key | From the config | From a package |
+|---|---|---|
+| `ExperimentProvider` | `ConfigExperimentProvider` | `yii3-ab-testing-db` |
+| `EventTracker` | `LoggerTracker` or your own | `yii3-ab-testing-outbox` |
+| `AssignmentStore` | Leave unbound for a cookie, or `DbAssignmentStore` | none |
 
-4. **Targeting excludes, it does not reweight.** A subject that fails the
-   experiment's `TargetingRule` gets `fallbackVariant` with
-   `reason = DecisionReason::FallbackTargetingMismatch`. `forcedVariant`
-   bypasses targeting; a disabled experiment is checked before targeting and
-   yields `DecisionReason::FallbackDisabled`.
+## Symptoms
 
-5. **Never write to analytics storage from the request path.** Under PHP-FPM a
-   per-request insert means many tiny writes plus a network call inside the
-   user's latency. Two supported delivery paths: durable (outbox adapter and a
-   worker) or log shipping (`Logger*` sinks plus a collector). The direct
-   ClickHouse writer was removed in 2.0 for exactly this reason.
+| Symptom | Cause |
+|---|---|
+| "ExperimentProvider is not bound" | Neither the binding nor `yii3-ab-testing-db` |
+| `Duplicate key` of `yiisoft/config` | Two packages bind one key: keep one |
+| Params "… must …" or "Unknown param" exception | A misspelt or mistyped param: a wrong value never becomes a default. `null` means "not set" and gives the default |
+| "Unknown param … signingKeys" | The key is `signingKey`, a string; keys that are only accepted go to `previousSigningKeys` |
+| "A signing key is required" | `signingKey` is not set where the middleware or `ReceiptCodec` is built; a bound store does not replace it |
+| "transferOnSignIn needs a store shared by all requests" | Bind `AssignmentStore` to a `TransferableAssignmentStore` such as `DbAssignmentStore`, or switch the param off: a cookie cannot keep the variants of a user |
+| A new variant on every page | Plain HTTP with `cookies.secure` on, or `Set-Cookie` dropped by a cache |
+| Events are never recorded | No `EventTracker`, or `expose()` is not called |
+| A switched-off experiment goes on in a worker | No `StateResetter::reset()` between jobs |
 
-6. **Contracts that throw.** Experiment/variant names must match
-   `/^[a-z][a-z0-9_-]*\z/`; `fallbackVariant` must be in `variants`; total
-   weight must be > 0; a forced variant must be in the variant list; unknown
-   experiment → `InvalidExperimentException`; blank event fields (including a
-   conversion goal) → `InvalidArgumentException`. 64-bit PHP only.
+## Never
 
-## Two axes, not four booleans (2.0)
-
-`Assignment` and both event types carry `reason` and `source`, which answer
-different questions. Do not collapse them.
-
-- `DecisionReason`: `assigned`, `forced`, `fallback_disabled`,
-  `fallback_targeting_mismatch`. Only `assigned` counts as participation.
-- `AssignmentSource`: `computed`, `store` (served from an `AssignmentStore`).
-
-`isForced()`, `isFallback()`, `isTargetingMismatch()` and `isSticky()` are
-**methods**, not properties. In 1.x they were properties — reading them as
-properties now raises a warning and evaluates to null.
-
-## Canonical usage
-
-```php
-$ab = new AbTesting(
-    provider: new ConfigExperimentProvider(config: [
-        'checkout-button' => [
-            'enabled' => true,
-            'salt' => 'checkout-v1',
-            'fallbackVariant' => 'control',
-            'variants' => ['control' => 50, 'green' => 50],
-        ],
-    ]),
-    strategy: new WeightedHashAssignmentStrategy(),
-    // Nothing reaches analytics unless allow-listed here.
-    contextPolicy: new AllowListAnalyticsContextPolicy(allowedAttributes: ['country']),
-);
-
-$assignment = $ab->assign(experiment: 'checkout-button', subjectId: $userId);
-$assignment->variant;                    // 'control' or 'green'
-
-$exposure = $ab->trackExposure($assignment);                // ExposureEvent
-$ab->trackConversion($assignment, goal: 'purchase', exposure: $exposure);
-
-// Conversion in a LATER request: carry the receipt, never re-resolve —
-// a reweight in between would otherwise attribute it to the wrong variant.
-$receipt = $exposure->receipt();
-$ab->trackConversionForReceipt($receipt, goal: 'purchase');
-```
-
-## Event contract
-
-`eventId` and `occurredAt` are minted once, by the facade. Never regenerate
-them downstream: `eventId` is the deduplication key of the whole pipeline, so a
-retried delivery must carry the same value.
-
-`CanonicalEventSerializer` is the single wire format. Its row shapes are
-published as importable Psalm types (`AbExposureRow`, `AbConversionRow`) and are
-public API — renaming a key breaks adapters' static analysis on purpose, and
-`roave` cannot see docblock aliases, so change them only in a major.
-
-Every value in a row is scalar and `dimensions` is a JSON **string**, not a
-nested object: the outbox exporter rejects nested payload fields, and both
-delivery paths must produce identical rows.
-
-## Full API
-
-The complete reference — event DTOs, `AssignmentReceipt`, id generators,
-attribution contract, targeting rule classes, tracker composites,
-`ExperimentRegistry`, Yii3 DI wiring — ships with the package: read
-`vendor/rasuvaeff/yii3-ab-testing/llms.txt` before guessing a method name.
-Upgrading from 1.x: `vendor/rasuvaeff/yii3-ab-testing/UPGRADE.md`.
+- An experiment both in the params and in the database.
+- A signing key in the repository.
+- `previousSigningKeys` in two layers of the config: `yiisoft/config` appends lists,
+  and both sets are accepted.
+- An email or a phone in `dimensions`.

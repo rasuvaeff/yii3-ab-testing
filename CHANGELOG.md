@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.0.0 — 2026-12-30
+
+New code on `rasuvaeff/ab-testing` and `rasuvaeff/ab-testing-web`. See UPGRADE.md.
+
+- **Breaking:** the classes of 2.x are gone. This package is the DI definitions and
+  the params; the API is `Rasuvaeff\AbTesting` and `Rasuvaeff\AbTesting\Web`.
+- **Breaking:** new params: `experiments`, `dimensions`, `signingKey`,
+  `previousSigningKeys`, `receiptMaxAge`, `keepVariants`, `transferOnSignIn`,
+  `cookies`. An unknown one throws. The key that signs is one string, so that the
+  key of a later layer of the config replaces the one of an earlier layer.
+- **Breaking:** the documentation site of the family is no longer built here.
+- One `AbTestingMiddleware` in place of the subject cookie, sticky variants and consent
+  middleware.
+- Visitors keep their variant when the weights change, in a signed cookie or in the
+  bound `AssignmentStore`.
+- `transferOnSignIn` needs a bound `TransferableAssignmentStore`; without one the
+  middleware is not built and the error names the param.
+
 ## 2.2.0 — 2026-11-23
 
 ### Enhancement

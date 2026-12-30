@@ -1,10 +1,15 @@
-DOCKER := docker run --rm -v "$(PWD)":/app -w /app composer:2
+# Persistent COMPOSER_HOME: without it the cache lives in the container's /tmp
+# and dies with the container, so every install re-downloads all dist archives
+# (~18s vs ~2.5s warm for a full package). Plain dist cache, no hardlinks —
+# no same-filesystem constraints on the mount. The directory is created here:
+# a missing bind-mount source is created by the Docker daemon, owned by root.
+# `$(shell)` keeps DOCKER a single command that composes in any recipe.
+DOCKER := $(shell mkdir -p "$(HOME)/.composer-docker")docker run --rm -v "$(PWD)":/app -w /app -v "$(HOME)/.composer-docker":/composer-home -e COMPOSER_HOME=/composer-home composer:2
 DOCKER_HOST := docker run --rm --network host -v "$(PWD)":/app -w /app
 PCOV_BOOTSTRAP := apk add --no-cache $$PHPIZE_DEPS >/dev/null && pecl install pcov >/dev/null && docker-php-ext-enable pcov
 
 .PHONY: bench build cs cs-fix psalm test mutation rector rector-fix install normalize require-checker \
-       test-coverage test-coverage-ci update-deps release-check bc-check audit-package \
-       docs-api docs-build docs-dev docs-links docs-vale
+       test-coverage test-coverage-ci update-deps release-check bc-check audit-package help
 
 install:
 	$(DOCKER) composer install --no-interaction --no-progress --prefer-dist
@@ -43,20 +48,23 @@ rector-fix:
 	$(DOCKER) composer rector:fix
 
 normalize:
-	$(DOCKER) sh -c 'git config --global --add safe.directory /app; composer normalize'
+	$(DOCKER) sh -c 'git config --global --add safe.directory /app && composer normalize'
 
 require-checker:
 	$(DOCKER) composer require-checker
 
 update-deps:
-	$(DOCKER) sh -c 'git config --global --add safe.directory /app; composer update -q; composer normalize'
+	$(DOCKER) sh -c 'git config --global --add safe.directory /app && composer update -q && composer normalize'
 
+# composer's release-check chain ends in bc-check, which shells out to git —
+# without safe.directory the container's git refuses the bind-mounted repo
+# ("dubious ownership") and the whole target dies with exit 128
 release-check:
-	$(DOCKER) composer release-check
+	$(DOCKER) sh -c 'git config --global --add safe.directory "*" && composer release-check'
 	$(MAKE) mutation
 
 bc-check:
-	$(DOCKER) sh -c 'git config --global --add safe.directory /app; \
+	$(DOCKER) sh -c 'git config --global --add safe.directory "*" || exit 1; \
 	  LATEST=$$(git describe --tags --abbrev=0 2>/dev/null || true); \
 	  if [ -n "$$LATEST" ]; then \
 	    composer bc-check -- --from=$$LATEST; \
@@ -69,13 +77,14 @@ help:
 	@echo ""
 	@echo "Targets:"
 	@echo "  install          composer install"
+	@echo "  bench            run benchmarks (Benchmarks suite)"
 	@echo "  build            full gate (validate + normalize + cs + psalm + test)"
 	@echo "  cs               check code style (dry-run)"
 	@echo "  cs-fix           fix code style"
 	@echo "  psalm            static analysis"
-	@echo "  test             run testo"
+	@echo "  test             run testo (Unit suite)"
 	@echo "  test-coverage    run testo with coverage"
-	@echo "  test-coverage-ci run phpunit coverage for CI artifacts"
+	@echo "  test-coverage-ci run testo coverage for CI artifacts"
 	@echo "  mutation         mutation testing"
 	@echo "  rector           check rector (dry-run)"
 	@echo "  rector-fix       apply rector fixes"
@@ -84,29 +93,6 @@ help:
 	@echo "  update-deps      composer update + normalize"
 	@echo "  bc-check         check backward compatibility against latest tag"
 	@echo "  release-check    build + rector + bc-check + mutation"
-	@echo "  docs-api         reflect the API of all five packages (needs the monorepo siblings)"
-	@echo "  docs-build       build the documentation site (runs docs-api first)"
-	@echo "  docs-dev         serve the documentation site locally"
-	@echo "  docs-links       check external links on every page"
-	@echo "  docs-vale        lint the hand-written pages"
-
-# The documentation site (docs/). Node runs on the host; the reflection pass
-# runs in the composer:2 image with the whole monorepo mounted, because it
-# reads the four sibling packages next to this one.
-docs-api:
-	bash docs/scripts/reflect.sh
-
-docs-build: docs-api
-	cd docs && npm ci && npm run docs:build
-
-docs-dev: docs-api
-	cd docs && npm run docs:dev
-
-docs-links:
-	node docs/scripts/check-links.mjs
-
-docs-vale:
-	docker run --rm -v "$(PWD)":/w -w /w --entrypoint sh jdkato/vale:v3.9.1 -c 'vale sync >/dev/null && vale docs/index.md docs/guide docs/integration.md'
 
 audit-package:
 	@if [ -f ../bin/package-audit ]; then bash ../bin/package-audit "$(CURDIR)"; else echo "package-audit: available only inside the monorepo"; fi
