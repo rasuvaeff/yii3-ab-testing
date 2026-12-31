@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.0 — 2026-12-31
+
+- Needs `rasuvaeff/ab-testing` 0.2 and `rasuvaeff/ab-testing-web` 0.2: the targeting rule
+  `share`, for a part of the traffic and for experiments that exclude each other.
+- A targeting rule of your own needs the second parameter of `matches()`, `?string
+  $subjectId`; a `RuleDecoder` of the type `share` is refused.
+
 ## 3.0.0 — 2026-12-30
 
 New code on `rasuvaeff/ab-testing` and `rasuvaeff/ab-testing-web`. See UPGRADE.md.

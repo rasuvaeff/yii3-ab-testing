@@ -25,8 +25,8 @@
         "php": "8.3 - 8.6",
         "psr/clock": "^1.0",
         "psr/container": "^2.0",
-        "rasuvaeff/ab-testing": "^0.1",
-        "rasuvaeff/ab-testing-web": "^0.1"
+        "rasuvaeff/ab-testing": "^0.2",
+        "rasuvaeff/ab-testing-web": "^0.2"
     },
     "require-dev": {
         "ergebnis/composer-normalize": "^2.51",

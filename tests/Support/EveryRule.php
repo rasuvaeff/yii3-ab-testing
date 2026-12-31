@@ -27,7 +27,7 @@ final readonly class EveryRule implements RuleDecoder, TargetingRule
     }
 
     #[\Override]
-    public function matches(AssignmentContext $context): bool
+    public function matches(AssignmentContext $context, ?string $subjectId): bool
     {
         return true;
     }
