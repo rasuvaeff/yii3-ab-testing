@@ -20,7 +20,7 @@ A/B-тесты в приложении на Yii3: DI-определения и �
 ## Требования
 
 - PHP 8.3 – 8.6, 64-битный
-- `rasuvaeff/ab-testing` ^0.1, `rasuvaeff/ab-testing-web` ^0.1
+- `rasuvaeff/ab-testing` ^0.2, `rasuvaeff/ab-testing-web` ^0.2
 - приложение с `yiisoft/config` и `yiisoft/di`
 
 ## Установка

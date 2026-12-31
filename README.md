@@ -20,7 +20,7 @@ which knows the visitor. The package has no other API of its own.
 ## Requirements
 
 - PHP 8.3 – 8.6, 64-bit
-- `rasuvaeff/ab-testing` ^0.1, `rasuvaeff/ab-testing-web` ^0.1
+- `rasuvaeff/ab-testing` ^0.2, `rasuvaeff/ab-testing-web` ^0.2
 - an application with `yiisoft/config` and `yiisoft/di`
 
 ## Installation
